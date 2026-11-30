@@ -1,5 +1,5 @@
 ---
-title: "Wedge-tailed eagle energy harvesting"
+title: "Wedge-tailed eagle energy landscape"
 subtitle: "Fitting behavioural bouts to landscape features - XGBoost"
 author:
   - name: "Scott Forrest"
@@ -67,10 +67,14 @@ All of the settings that might need changing are in this one chunk.
 ```{r}
 
 # the eagles to model
-eagle_names <- c("Tabatha", "Stella")
+# eagle_names <- c("Stella") #"Tabatha", 
+eagle_names <- c("Tabatha") #"Tabatha", 
+# eagle_names <- c("Stella", "Tabatha")
 
 # the eagle to show in the maps
-map_eagle <- "Tabatha"
+# map_eagle <- c("Stella") #"Tabatha", 
+map_eagle <- c("Tabatha") #"Tabatha", 
+# map_eagle <- c("Stella", "Tabatha")
 
 # random seed for the folds, permutations and models (the same as the random forest)
 seed <- 2026
@@ -109,7 +113,7 @@ behaviour_colours <- c(soaring = "#E69F00", flapping = "#56B4E9")
 
 ```
 
-# Import data from `energy_harvesting_data_prep.qmd`
+# Import data from `energy_landscape_data_prep.qmd`
 
 The data preparation in this section is the same as in the random forest script - see that script for the map of the bouts, and the plots of the predictors and the correlations between them.
 
@@ -117,7 +121,7 @@ Each row is a soaring or flapping bout (at least 30 seconds of that behaviour, w
 
 ```{r}
 
-combined_bouts <- read_csv(paste0("outputs/combined_bouts_consensus_", paste(eagle_names, collapse = "_"), ".csv"))
+combined_bouts <- read_csv(paste0("outputs/combined_bouts_consensus_MCP_", paste(eagle_names, collapse = "_"), ".csv"))
 
 # number of bouts of each behaviour for each eagle
 combined_bouts %>% count(name, behaviour)

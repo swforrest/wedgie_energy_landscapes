@@ -1,5 +1,5 @@
 ---
-title: "Wedge-tailed eagle energy harvesting"
+title: "Wedge-tailed eagle energy landscape"
 subtitle: "Identifying soaring bouts and preparing the data for the energy landscape models"
 author:
   - name: "Scott Forrest"
@@ -40,7 +40,7 @@ abstract: |
 ```{r}
 
 library(tidyverse)
-packages <- c("leaflet", "terra", "tidyterra")
+packages <- c("leaflet", "terra", "tidyterra", "suncalc")
 walk(packages, require, character.only = T)
 
 ```
@@ -56,7 +56,7 @@ include_methods <- c(kmeans_inst = TRUE,
                      kmeans_agg = TRUE,
                      kmeans_comb = TRUE,
                      hmm = TRUE,
-                     embc = TRUE)
+                     embc = FALSE)
 
 # the names of the state columns of the included methods
 state_cols <- names(include_methods)[include_methods]
@@ -79,10 +79,14 @@ The eagles can be far apart (e.g. Tabatha and Stella are about 200 km apart), so
 ```{r}
 
 # the eagles to include
-eagle_names <- c("Tabatha", "Stella")
+# eagle_names <- c("Stella") #"Tabatha", 
+eagle_names <- c("Tabatha") #"Tabatha", 
+# eagle_names <- c("Stella", "Tabatha")
 
-# the eagle to show in the flight segment plot and the maps
-map_eagle <- "Tabatha"
+# the eagle to show in the maps
+# map_eagle <- c("Stella") #"Tabatha", 
+map_eagle <- c("Tabatha") #"Tabatha", 
+# map_eagle <- c("Stella", "Tabatha")
 
 # read in the CSVs of all of the eagles for each method, and stack them
 kmeans_instantaneous <- paste0("outputs/eagle_states_kmeans_instantaneous_", eagle_names, ".csv") %>%
@@ -251,7 +255,7 @@ Choose a flight segment of `map_eagle` to explore, and look at the states from e
 
 ```{r}
 
-flight_length <- 1500 # in number of locations
+flight_length <- 1250 # in number of locations
 
 # choose a flight segment - here the one closest to n locations
 # (replace flight_n_explore with any other flight_n to explore a different flight)
@@ -441,44 +445,92 @@ flight_explorer(segment_explore, explore_vars, diverging = diverging_vars, colou
 
 ## Pull out just the ascending state (soaring)
 
-We keep only the fixes that more than half of the methods classified as ascending, and then split them into separate soaring bouts.
+We keep only the fixes that more than half of the methods classified as ascending (or flapping), and then split them into bouts that each contain the same amount of time in that behaviour (`bout_s`, 30 seconds). This is done in two steps, separately for each eagle and each behaviour.
 
-For each soaring fix we calculate the gap between the end of the previous soaring step and the start of this one, which is the time that the eagle spent doing something else (gliding, flapping, or a fix with no majority). Consecutive soaring steps have a gap of 0 seconds. A new bout starts when:
+**1. Continuous bouts.** For each fix we calculate the gap between the end of the previous step of the same behaviour and the start of this one, which is the time that the eagle spent doing something else (e.g. gliding or a fix with no majority). Consecutive steps of the same behaviour have a gap of 0 seconds. A new continuous bout starts when:
 
 - the gap is longer than `max_gap_s` (60 seconds), or
-- (optional, currently commented out) the soaring fix is in a different flight segment to the previous one. Flight segments are separated by gaps in the data of at least ~30 seconds (where the eagle may have landed), so this stops a bout continuing across them even when the gap is less than 60 seconds. Uncomment the `flight_n != lag(flight_n)` line to add this condition.
+- (optional, currently commented out) the fix is in a different flight segment to the previous one. Flight segments are separated by gaps in the data of at least ~30 seconds (where the eagle may have landed), so this stops a bout continuing across them even when the gap is less than 60 seconds. Uncomment the `flight_n != lag(flight_n)` line to add this condition.
 
-Short interruptions (e.g. a few fixes of gliding between thermals, or a misclassified fix) therefore stay within the same bout.
+Short interruptions (e.g. a few fixes of gliding between thermals, or a misclassified fix) therefore stay within the same continuous bout.
 
-Bouts that are shorter than `min_bout_s` are removed in the next section, as these are often only a few fixes (sometimes just one) and are more likely to be brief climbs or misclassifications than thermal or slope soaring.
+**2. Split the continuous bouts by the time in the behaviour.** Within each continuous bout we add up the duration of each step of the behaviour (not including the gaps), and once this reaches `bout_s`, the next step starts a new bout and the total starts again from 0. For example, a continuous bout with 100 seconds of soaring is split into three bouts of about 30 seconds of soaring, and a final bout with the remaining ~10 seconds. As the steps are 3-5 seconds long, the full bouts have between `bout_s` and `bout_s` + one step (~30-35 seconds) of the behaviour.
+
+Splitting the bouts this way means that:
+
+- the number of bouts is proportional to the time spent in each behaviour, rather than how many times the eagle switched into it (a 10 minute thermal gives 20 bouts, rather than 1)
+- each bout covers a short period, so the summarised values (e.g. the location and time) represent the bout well, rather than a long bout being summarised into a single value
+- bouts of the different behaviours overlap less in time, as each one is short (although they can still overlap, as a bout can include gaps of up to `max_gap_s`)
+
+The bouts with less than `min_bout_s` of time in the behaviour (by default, the same as `bout_s`) are removed in the next section. This removes the final, shorter bout of each continuous bout, as well as continuous bouts that had less than 30 seconds in the behaviour, which are often only a few fixes (sometimes just one) and are more likely to be brief climbs or misclassifications than thermal or slope soaring. Set `min_bout_s` lower (e.g. 15) to keep the final bouts that have at least that much time in the behaviour.
 
 ```{r}
 
-# the longest gap (in seconds) between soaring fixes within the same bout
-max_gap_s <- 60
+# the longest gap (in seconds) between fixes of the same behaviour within a
+# continuous bout
+max_gap_s <- 10
 
-# the shortest bout (in seconds) to keep - shorter bouts are removed below
-min_bout_s <- 30
+# the time (in seconds) in the behaviour in each bout - a continuous bout is
+# split into a new bout once it has this much time in the behaviour
+bout_s <- 30
 
-# split soaring into bouts if there are gaps more than max_gap_s seconds
+# the shortest time (in seconds) in the behaviour for a bout to be kept - the
+# bouts with less time are removed below
+min_bout_s <- 20
+
 eagle_states <- eagle_states %>%
   # put the fixes in time order for each eagle
   arrange(name, stepstart_dtime) %>%
+
+  # 1. split each behaviour into continuous bouts if there are gaps more than
+  # max_gap_s seconds
   group_by(name, consensus) %>%
   mutate(
-    # time (s) between the end of the previous soaring step and the start of this one
+    # duration of each step (s)
+    step_s = as.numeric(difftime(stepend_dtime, stepstart_dtime, units = "secs")),
+    # time (s) between the end of the previous step of the same behaviour and
+    # the start of this one
     gap_s = as.numeric(difftime(stepstart_dtime, lag(stepend_dtime), units = "secs")),
-    # TRUE when this fix starts a new bout - the first soaring fix of each eagle
-    # (where gap_s is NA), after a long gap, or in a new flight segment
-    new_bout = is.na(gap_s) |
+    # TRUE when this fix starts a new continuous bout - the first fix of the
+    # behaviour for each eagle (where gap_s is NA), after a long gap, or in a
+    # new flight segment
+    new_continuous_bout = is.na(gap_s) |
       gap_s > max_gap_s, # |
       # flight_n != lag(flight_n),
-    # number the bouts for each eagle (cumsum counts up by 1 at every new bout)
-    bout_n = cumsum(new_bout)
+    # number the continuous bouts (cumsum counts up by 1 at every new one)
+    continuous_bout_n = cumsum(new_continuous_bout)
   ) %>%
+
+  # 2. split each continuous bout into bouts of bout_s seconds in the behaviour
+  group_by(name, consensus, continuous_bout_n) %>%
+  mutate(
+    # the time in the behaviour so far in the current bout, adding the duration
+    # of each step. accumulate() goes through the steps in order - if the total
+    # has already reached bout_s, the total starts again from this step,
+    # otherwise this step is added to the total
+    bout_time_s = accumulate(step_s, \(total, s) if (total >= bout_s) s else total + s),
+    # TRUE when this fix starts a new bout - the first fix of the continuous
+    # bout, or the fix after the total reached bout_s
+    new_bout = row_number() == 1 | lag(bout_time_s) >= bout_s
+  ) %>%
+
+  # number the bouts for each eagle and behaviour
+  group_by(name, consensus) %>%
+  mutate(bout_n = cumsum(new_bout)) %>%
   ungroup() %>%
   # a unique id for each bout (in case there are multiple eagles)
-  mutate(bout_id = paste(name, consensus, bout_n, sep = "_"))
+  mutate(bout_id = paste(name, consensus, bout_n, sep = "_"),
+         continuous_bout_id = paste(name, consensus, continuous_bout_n, sep = "_"))
+
+# the number of continuous bouts and bouts for each eagle and behaviour, and
+# the total time in each behaviour (before removing the short bouts)
+eagle_states %>%
+  filter(consensus %in% c("ascending", "flapping")) %>%
+  group_by(name, consensus) %>%
+  summarise(n_continuous_bouts = n_distinct(continuous_bout_id),
+            n_bouts = n_distinct(bout_id),
+            time_h = sum(step_s) / 3600,
+            .groups = "drop")
 
 ```
 
@@ -502,12 +554,13 @@ paste0("Number of flapping bouts = ", n_distinct(flapping_locations$bout_id))
 
 For each bout we calculate:
 
+- `continuous_bout_id` - the continuous bout that the bout came from (the bouts from the same continuous bout, e.g. the same thermal, are close together in time and space, so they aren't independent)
 - `duration_s` - the time from the start of the first soaring step to the end of the last soaring step (including any short gaps)
 - `soaring_s` - the time spent soaring (the sum of the soaring step durations, so excluding the gaps)
 - `alt_gain_m` - the altitude gained while soaring (vertical rate × step duration, summed over the soaring steps)
 - `mean_Vrate` - the mean vertical rate (m/s) of the soaring fixes
 
-We then remove the bouts with a `duration_s` shorter than `min_bout_s`, and the soaring fixes from those bouts, so that everything below only uses the bouts that are at least 60 seconds long.
+We then remove the bouts with less than `min_bout_s` of soaring (`soaring_s`), and the soaring fixes from those bouts, so that everything below only uses the bouts with at least `min_bout_s` of soaring.
 
 ```{r}
 
@@ -517,6 +570,7 @@ soaring_bouts <- soaring_locations %>%
   # (bout_n before bout_id, so the bouts stay in time order)
   group_by(name, bout_n, bout_id) %>%
   summarise(
+    continuous_bout_id = first(continuous_bout_id),
     flight_n = first(flight_n),
     start = min(stepstart_dtime),
     end = max(stepend_dtime),
@@ -526,23 +580,23 @@ soaring_bouts <- soaring_locations %>%
     alt_gain_m = sum(F_Vrate * step_s),
     mean_Vrate = mean(F_Vrate),
     # the start of the bout (in UTM for ggplot and lat/lon for leaflet)
-    utme = first(stepend_utme, order_by = stepstart_dtime),
-    utmn = first(stepend_utmn, order_by = stepstart_dtime),
-    lat  = first(lat,          order_by = stepstart_dtime),
-    lon  = first(lon,          order_by = stepstart_dtime),
+    utme_start = first(stepend_utme, order_by = stepstart_dtime),
+    utmn_start = first(stepend_utmn, order_by = stepstart_dtime),
+    lat_start  = first(lat,          order_by = stepstart_dtime),
+    lon_start  = first(lon,          order_by = stepstart_dtime),
     # the centre of the bout (in UTM for ggplot and lat/lon for leaflet)
-    utme_mean = mean(stepend_utme),
-    utmn_mean = mean(stepend_utmn),
-    lat_mean = mean(lat),
-    lon_mean = mean(lon),
+    utme = mean(stepend_utme),
+    utmn = mean(stepend_utmn),
+    lat = mean(lat),
+    lon = mean(lon),
     .groups = "drop"
   )
 
 # number of bouts before removing the short ones
 nrow(soaring_bouts)
 
-# remove the bouts that are shorter than min_bout_s
-soaring_bouts <- soaring_bouts %>% filter(duration_s >= min_bout_s)
+# remove the bouts with less than min_bout_s of soaring
+soaring_bouts <- soaring_bouts %>% filter(soaring_s >= min_bout_s)
 
 # and remove the soaring fixes that were in those short bouts
 soaring_locations <- soaring_locations %>% filter(bout_id %in% soaring_bouts$bout_id)
@@ -557,7 +611,7 @@ soaring_bouts
 
 ## Summarise the flapping bouts
 
-We do the same as above but for the flapping bouts.
+We do the same as above but for the flapping bouts, removing the bouts with less than `min_bout_s` of flapping (`flapping_s`).
 
 ```{r}
 
@@ -567,6 +621,7 @@ flapping_bouts <- flapping_locations %>%
   # (bout_n before bout_id, so the bouts stay in time order)
   group_by(name, bout_n, bout_id) %>%
   summarise(
+    continuous_bout_id = first(continuous_bout_id),
     flight_n = first(flight_n),
     start = min(stepstart_dtime),
     end = max(stepend_dtime),
@@ -591,8 +646,8 @@ flapping_bouts <- flapping_locations %>%
 # number of bouts before removing the short ones
 nrow(flapping_bouts)
 
-# remove the bouts that are shorter than min_bout_s
-flapping_bouts <- flapping_bouts %>% filter(duration_s >= min_bout_s)
+# remove the bouts with less than min_bout_s of flapping
+flapping_bouts <- flapping_bouts %>% filter(flapping_s >= min_bout_s)
 
 # and remove the flapping fixes that were in those short bouts
 flapping_locations <- flapping_locations %>% filter(bout_id %in% flapping_bouts$bout_id)
@@ -618,8 +673,8 @@ The distributions of the bout durations and the altitude gained in each bout.
 # distribution of the bout durations
 soaring_bouts %>%
   ggplot() +
-  geom_histogram(aes(x = duration_s / 60), bins = 100) +
-  labs(x = "Soaring bout duration (minutes)", y = "Number of bouts") +
+  geom_histogram(aes(x = duration_s), bins = 100) +
+  labs(x = "Soaring bout duration (seconds)", y = "Number of bouts") +
   theme_bw()
 
 # distribution of the altitude gained in each bout
@@ -638,8 +693,8 @@ soaring_bouts %>%
 # distribution of the bout durations
 flapping_bouts %>%
   ggplot() +
-  geom_histogram(aes(x = duration_s / 60), bins = 100) +
-  labs(x = "Flapping bout duration (minutes)", y = "Number of bouts") +
+  geom_histogram(aes(x = duration_s), bins = 100) +
+  labs(x = "Flapping bout duration (seconds)", y = "Number of bouts") +
   theme_bw()
 
 # distribution of the altitude gained in each bout
@@ -655,7 +710,7 @@ flapping_bouts %>%
 
 ## Time spent soaring
 
-The total time spent soaring (in bouts of at least `min_bout_s`), compared to the total flight time (the sum of the step durations of all of the fixes that were classified by all of the included methods).
+The total time spent soaring (in the bouts with at least `min_bout_s` of soaring), compared to the total flight time (the sum of the step durations of all of the fixes that were classified by all of the included methods).
 
 ```{r}
 
@@ -1011,7 +1066,7 @@ Maps of the soaring and flapping locations of `map_eagle`, the altitude gained i
 
 ### Soaring locations
 
-All of the soaring fixes that are in bouts of at least `min_bout_s`.
+All of the soaring fixes that are in the bouts with at least `min_bout_s` of soaring.
 
 ```{r}
 #| fig-width: 8
@@ -1085,7 +1140,7 @@ ggplot() +
 
 ### Flapping locations
 
-All of the flapping fixes that are in bouts of at least `min_bout_s`.
+All of the flapping fixes that are in the bouts with at least `min_bout_s` of flapping.
 
 ```{r}
 #| fig-width: 8
@@ -1212,7 +1267,7 @@ The grid is made by aggregating the 30 m elevation raster into larger cells (`ce
 Each fix is assigned to a cell by the location at the end of its step (the same location used in the maps above).
 
 - The flight time includes every fix that was classified by all of the included methods (including fixes with no majority), as in the 'Time spent soaring' section above.
-- The soaring time only includes the soaring fixes in bouts of at least `min_bout_s`, so the soaring fixes in shorter bouts count towards the flight time but not the soaring time.
+- The soaring time only includes the soaring fixes in the bouts with at least `min_bout_s` of soaring, so the soaring fixes in the removed bouts count towards the flight time but not the soaring time.
 - The cells are only calculated for `map_eagle`, as the grid only covers the area around its flight locations (see [Spatial layers](#spatial-layers)). Change `map_eagle` at the top of the notebook to map a different eagle.
 
 ## Behvaioural time in each cell
@@ -1299,7 +1354,49 @@ ggplot() +
                           breaks = seq(0, 2000, by = contour_m),
                           colour = "white", linewidth = 0.2) +
   scale_fill_viridis_c(trans = "log10", labels = scales::label_comma()) +
-  labs(x = NULL, y = NULL, fill = "Flight time\n(minutes)") +
+  labs(x = NULL, y = NULL, fill = "Flight time\n(log-minutes)") +
+  theme_bw()
+
+```
+
+### Remove the cells with little flight time
+
+Cells with very little flight time can only have a few values for the proportion of time soaring or flapping (e.g. a cell with 1 fix is either 0 or 1), so they are noisy and stretch the colour scale. We leave out the cells with less flight time than the `min_flight_quantile` quantile of the flight time across all of the cells, when mapping the proportions below (the cells are still in `behaviour_cells`).
+
+The flight time is very skewed - most cells are only passed through a few times, and some have hours of flight - so a low quantile only removes the cells with one or two fixes. For example, for Tabatha the 5% quantile is about 5 seconds (one fix), which still leaves hundreds of cells at exactly 0 or 1, while the 25% quantile is about 30 seconds (~7 fixes).
+
+```{r}
+
+# the quantile of the flight time in the cells - the cells with less flight time
+# than this are left out of the proportion maps below
+min_flight_quantile <- 0.25
+
+# the flight time (s) at that quantile
+min_flight_s <- quantile(behaviour_cells$flight_s, min_flight_quantile, names = FALSE)
+min_flight_s
+
+# the number of cells that are kept and left out
+sum(behaviour_cells$flight_s >= min_flight_s)
+sum(behaviour_cells$flight_s < min_flight_s)
+
+# the number of cells with exactly 0 or 1 of their flight time soaring or
+# flapping - before and after leaving out the cells with little flight time
+behaviour_cells %>%
+  mutate(kept = flight_s >= min_flight_s) %>%
+  group_by(kept) %>%
+  summarise(n_cells = n(),
+            soaring_0 = sum(prop_soaring == 0),
+            soaring_1 = sum(prop_soaring == 1),
+            flapping_0 = sum(prop_flapping == 0),
+            flapping_1 = sum(prop_flapping == 1))
+
+# distribution of the flight time in the cells, with the cut-off as a red line
+behaviour_cells %>%
+  ggplot() +
+  geom_histogram(aes(x = flight_s / 60), bins = 50) +
+  geom_vline(xintercept = min_flight_s / 60, colour = "red") +
+  scale_x_log10(labels = scales::label_comma()) +
+  labs(x = "Flight time in the cell (minutes, log scale)", y = "Number of cells") +
   theme_bw()
 
 ```
@@ -1322,7 +1419,7 @@ ggplot() +
                           breaks = seq(0, 2000, by = contour_m),
                           colour = "white", linewidth = 0.2) +
   scale_fill_viridis_c(trans = "log10", labels = scales::label_comma()) +
-  labs(x = NULL, y = NULL, fill = "Soaring time\n(minutes)") +
+  labs(x = NULL, y = NULL, fill = "Soaring time\n(log-minutes)") +
   theme_bw()
 
 ```
@@ -1343,24 +1440,21 @@ ggplot() +
                           breaks = seq(0, 2000, by = contour_m),
                           colour = "white", linewidth = 0.2) +
   scale_fill_viridis_c(trans = "log10", labels = scales::label_comma()) +
-  labs(x = NULL, y = NULL, fill = "Flapping time\n(minutes)") +
+  labs(x = NULL, y = NULL, fill = "Flapping time\n(log-minutes)") +
   theme_bw()
 
 ```
 
 ## Proprtion soaring
 
-The proportion of the flight time spent soaring in each cell. Cells with only a few fixes can only have a few values (e.g. a cell with 1 fix is either 0 or 1), so we only show the cells with at least `min_cell_fixes` fixes (the other cells are still in `soaring_cells`).
+The proportion of the flight time spent soaring in each cell, only showing the cells with at least `min_flight_s` of flight time (see above).
 
 ```{r}
 #| fig-width: 8
 #| fig-height: 6
 
-# the minimum number of fixes in a cell to show it in the map
-min_cell_fixes <- 10
-
 ggplot() +
-  geom_tile(data = behaviour_cells %>% filter(n_fixes >= min_cell_fixes),
+  geom_tile(data = behaviour_cells %>% filter(flight_s >= min_flight_s),
             aes(x = x, y = y, fill = prop_soaring),
             width = cell_size_m, height = cell_size_m) +
   geom_spatraster_contour(data = spatial_layers$elevation,
@@ -1372,7 +1466,7 @@ ggplot() +
 
 # distribution of the proportion of time soaring across the cells
 behaviour_cells %>%
-  filter(n_fixes >= min_cell_fixes) %>%
+  filter(flight_s >= min_flight_s) %>%
   ggplot() +
   geom_histogram(aes(x = prop_soaring), bins = 50) +
   labs(x = "Proportion of time soaring in the cell", y = "Number of cells") +
@@ -1382,17 +1476,14 @@ behaviour_cells %>%
 
 ## Proportion flapping
 
-The proportion of the flight time spent flapping in each cell. Cells with only a few fixes can only have a few values (e.g. a cell with 1 fix is either 0 or 1), so we only show the cells with at least `min_cell_fixes` fixes (the other cells are still in `flapping_cells`).
+The proportion of the flight time spent flapping in each cell, only showing the cells with at least `min_flight_s` of flight time (see above).
 
 ```{r}
 #| fig-width: 8
 #| fig-height: 6
 
-# the minimum number of fixes in a cell to show it in the map
-min_cell_fixes <- 10
-
 ggplot() +
-  geom_tile(data = behaviour_cells %>% filter(n_fixes >= min_cell_fixes),
+  geom_tile(data = behaviour_cells %>% filter(flight_s >= min_flight_s),
             aes(x = x, y = y, fill = prop_flapping),
             width = cell_size_m, height = cell_size_m) +
   geom_spatraster_contour(data = spatial_layers$elevation,
@@ -1404,7 +1495,7 @@ ggplot() +
 
 # distribution of the proportion of time flapping across the cells
 behaviour_cells %>%
-  filter(n_fixes >= min_cell_fixes) %>%
+  filter(flight_s >= min_flight_s) %>%
   ggplot() +
   geom_histogram(aes(x = prop_flapping), bins = 50) +
   labs(x = "Proportion of time flapping in the cell", y = "Number of cells") +
@@ -1414,7 +1505,7 @@ behaviour_cells %>%
 
 :::
 
-## Prevalence of soaring
+# Prevalence of soaring
 
 There are multiple different ways that we could associate climbing behaviour with landscape variables to predict where wedge-tailed eagles are harvesting environmental energy.
 
@@ -1424,7 +1515,9 @@ There are multiple different ways that we could associate climbing behaviour wit
 - Average positive vertical rate (of the soaring behaviour only)
 - Maximum positive vertical rate (of the soaring behaviour only)
 
-For now, we'll take the soaring and flapping bouts as the individual samples, with individual soaring bouts = 1, and flapping bouts = 0. This is similar to @Scacco2019-si, but we are using the bouts rather than 15-second groups of fixes. 
+For now, we'll take the soaring and flapping bouts as the individual samples, with individual soaring bouts = 1, and flapping bouts = 0. This is similar to @Scacco2019-si, who used 15-second groups of fixes - here each bout has about `bout_s` (30 seconds) of time in the behaviour. 
+
+## Soaring vs flapping
 
 ### Join the bout dataframes together
 
@@ -1439,6 +1532,241 @@ combined_bouts <- bind_rows(soaring = soaring_bouts,
 
 # number of soaring and flapping bouts
 combined_bouts %>% count(behaviour, soaring)
+
+```
+
+## Soaring vs uniform pseudo-absences
+
+- Sample pseudo-absences from the MCP95 of all flight locations (with pseudo-absences for each eagle's MCP95 separately)
+- Sample the same number of pseudo-absences as soaring bouts, so the response is balanced (50% soaring, 50% pseudo-absence)
+- Sample the pseudo-absences uniformly across the time of day and the day of the year (using the 95% range of the observed data)
+- Save this as `combined_bouts` with `behaviour = "pseudo-absence"`, with `soaring = 1` and `pseudo_absence = 0`, so it can be used in the same way as the soaring vs flapping bouts above.
+
+Rather than using the flapping bouts as the 0s, we compare the soaring bouts to pseudo-absences that are sampled uniformly across the area and times that each eagle was available to soar, as for a resource selection function (RSF) or species distribution model (SDM). This overwrites the soaring vs flapping `combined_bouts` above, so the environmental variables, plots and csv below are for the soaring vs pseudo-absence data.
+
+For each eagle separately:
+
+**Where** - uniformly within the 95% minimum convex polygon (MCP95) of all of its flight locations (all of the fixes in `eagle_states`, not just the soaring fixes). The MCP95 is the convex hull around the 95% of fixes that are closest to the mean location, which leaves out the 5% of fixes on the longest excursions.
+
+We only keep the pseudo-absences that have a value for every spatial layer in `raster_files`, which removes those over the sea (which is `NA` in the rasters). Otherwise they would be dropped from the models for having missing values, and the response would no longer be balanced - about a quarter of Stella's MCP95 is over the sea. To do this we sample `oversample` times as many points as we need, and keep the first `n_pseudo` that are on land.
+
+**How many** - the same number of pseudo-absences as soaring bouts, so the response is balanced (50% soaring, 50% pseudo-absences) for each eagle.
+
+**When** - we sample a date and a time of day for each pseudo-absence:
+
+- the date is sampled uniformly from the 95% range of the eagle's flight dates (from the 2.5% to the 97.5% quantile). We sample dates rather than the day of the year, as the day of the year is circular - both eagles flew in every month, so the 95% range of the day of the year (about day 8 to day 360) would just leave out the week either side of New Year. Sampling the dates also means that each day is available in proportion to how often it was tracked (e.g. months that were tracked in two years have twice as many pseudo-absences as months tracked in one year)
+- the time of day is sampled uniformly from the 95% range of the day fraction of the eagle's flight fixes (0 = sunrise, 1 = sunset, as in the models). We use the day fraction rather than the clock time, as a range of clock times (e.g. 9 am to 5 pm) would put some of the winter pseudo-absences after sunset, when the eagles don't fly. The range is fairly narrow (about 0.25 to 0.8), partly because the high-resolution data were only collected during the middle of the day
+- the start time (`start`) is then the sunrise plus the day fraction times the length of the day, using the sunrise and sunset on that date at the pseudo-absence location (calculated with `suncalc`, in the same way as in the model scripts, so they get back the same day fraction)
+
+The sunrise and sunset for the flight fixes are calculated once for each date at the mean location of each eagle, as they change by less than a minute across the area that each eagle uses.
+
+The pseudo-absences don't have any of the movement variables (e.g. the duration or altitude gained), so these are `NA`.
+
+```{r}
+
+# the proportion of the flight fixes in the MCP
+mcp_level <- 0.99
+
+# the quantiles of the flight dates and day fractions to sample between
+time_quantiles <- c(0.005, 0.995)
+
+# how many times more points to sample than we need, as the points over the
+# sea are removed
+oversample <- 2
+
+# so the same pseudo-absences are sampled each time the notebook is run
+set.seed(2026)
+
+# empty lists to add the pseudo-absences, MCPs and sampling ranges of each eagle to
+pseudo_absence_list <- list()
+mcp_list <- list()
+sampling_ranges_list <- list()
+
+for (eagle in eagle_names) {
+
+  # all of the flight fixes of this eagle
+  eagle_fixes <- eagle_states %>% filter(name == eagle)
+
+  # the number of pseudo-absences - the same as the number of soaring bouts
+  n_pseudo <- sum(soaring_bouts$name == eagle)
+
+  ## Where - uniformly within the MCP95
+
+  # distance (m) of each fix from the mean location of the fixes
+  dist_m <- sqrt((eagle_fixes$stepend_utme - mean(eagle_fixes$stepend_utme))^2 +
+                   (eagle_fixes$stepend_utmn - mean(eagle_fixes$stepend_utmn))^2)
+
+  # the 95% of fixes that are closest to the mean location
+  mcp_fixes <- eagle_fixes[dist_m <= quantile(dist_m, mcp_level), ]
+
+  # the MCP is the convex hull around these fixes
+  mcp <- convHull(vect(cbind(mcp_fixes$stepend_utme, mcp_fixes$stepend_utmn),
+                       crs = "EPSG:28355"))
+  mcp$name <- eagle
+
+  # random points within the MCP (more than we need, as some are over the sea)
+  candidate_points <- spatSample(mcp, size = n_pseudo * oversample, method = "random")
+
+  # the value of each spatial layer at each point (in the same way as for the
+  # bouts below), as a dataframe with one column for each layer
+  candidate_values <- map(raster_files, \(f) {
+    r <- rast(f)
+    terra::extract(r, project(candidate_points, crs(r)), ID = FALSE)[[1]]
+  }) %>%
+    as_tibble()
+
+  # TRUE for the points that have a value for every layer (i.e. on land)
+  on_land <- complete.cases(candidate_values)
+
+  # stop if there aren't enough points on land (increase oversample)
+  if (sum(on_land) < n_pseudo) stop("Not enough points on land for ", eagle, " - increase oversample")
+
+  # keep the first n_pseudo points on land, in UTM and lat/lon
+  pseudo_points <- candidate_points[on_land][seq_len(n_pseudo)]
+  pseudo_utm <- crds(pseudo_points)
+  pseudo_latlon <- crds(project(pseudo_points, "EPSG:4326"))
+
+  ## When - the date
+
+  # the 95% range of the dates that the eagle flew (local dates), and a date
+  # sampled uniformly from that range for each pseudo-absence
+  date_range <- as_date(quantile(as.numeric(eagle_fixes$date), time_quantiles, names = FALSE))
+  pseudo_date <- sample(seq(date_range[1], date_range[2], by = "day"),
+                        size = n_pseudo, replace = TRUE)
+
+  ## When - the time of day
+
+  # sunrise and sunset on each date that the eagle flew, at the mean location of
+  # its fixes (tz = "UTC" so they are in the same time zone as the timestamps)
+  eagle_sun_times <- getSunlightTimes(date = unique(eagle_fixes$date),
+                                      lat = mean(eagle_fixes$lat),
+                                      lon = mean(eagle_fixes$lon),
+                                      keep = c("sunrise", "sunset"), tz = "UTC")
+
+  # the day fraction of each flight fix (0 = sunrise, 1 = sunset)
+  eagle_fixes <- eagle_fixes %>%
+    left_join(eagle_sun_times %>% select(date, sunrise, sunset), by = "date") %>%
+    mutate(day_fraction = as.numeric(difftime(stepstart_dtime, sunrise, units = "secs")) /
+             as.numeric(difftime(sunset, sunrise, units = "secs")))
+
+  # the 95% range of the day fractions, and a day fraction sampled uniformly from
+  # that range for each pseudo-absence
+  day_fraction_range <- quantile(eagle_fixes$day_fraction, time_quantiles, names = FALSE)
+  pseudo_day_fraction <- runif(n_pseudo, day_fraction_range[1], day_fraction_range[2])
+
+  # sunrise and sunset on the date and at the location of each pseudo-absence
+  # (getSunlightTimes returns one row for each row of data, in the same order)
+  pseudo_sun_times <- getSunlightTimes(data = data.frame(date = pseudo_date,
+                                                         lat = pseudo_latlon[, "y"],
+                                                         lon = pseudo_latlon[, "x"]),
+                                       keep = c("sunrise", "sunset"), tz = "UTC")
+
+  # the start time - sunrise plus the day fraction times the length of the day
+  pseudo_start <- pseudo_sun_times$sunrise +
+    pseudo_day_fraction * as.numeric(difftime(pseudo_sun_times$sunset,
+                                              pseudo_sun_times$sunrise, units = "secs"))
+
+  ## Combine into a dataframe with the same columns as the soaring bouts
+
+  pseudo_absence_list[[eagle]] <- tibble(
+    name = eagle,
+    bout_n = seq_len(n_pseudo),
+    bout_id = paste(eagle, "pseudo-absence", bout_n, sep = "_"),
+    start = pseudo_start,
+    utme = pseudo_utm[, "x"],
+    utmn = pseudo_utm[, "y"],
+    lat = pseudo_latlon[, "y"],
+    lon = pseudo_latlon[, "x"],
+    # local time, date and hour (as for the soaring bouts)
+    start_local = with_tz(start, local_tz),
+    date = as_date(start_local),
+    hour = hour(start_local)
+  )
+
+  # keep the MCP (for the map below) and the ranges that were sampled from
+  mcp_list[[eagle]] <- mcp
+  sampling_ranges_list[[eagle]] <- tibble(name = eagle,
+                                          n_pseudo_absences = n_pseudo,
+                                          mcp_area_km2 = expanse(mcp, unit = "km"),
+                                          prop_mcp_on_land = mean(on_land),
+                                          first_date = date_range[1],
+                                          last_date = date_range[2],
+                                          min_day_fraction = day_fraction_range[1],
+                                          max_day_fraction = day_fraction_range[2])
+}
+
+# the ranges that the pseudo-absences were sampled from for each eagle
+bind_rows(sampling_ranges_list)
+
+# the pseudo-absences of all of the eagles, and the MCPs as one SpatVector
+pseudo_absences <- bind_rows(pseudo_absence_list)
+eagle_mcps <- vect(mcp_list)
+
+# join the soaring bouts and pseudo-absences, with a 'behaviour' column for
+# which dataframe each row came from, and the response (soaring = 1,
+# pseudo-absence = 0). This replaces the soaring vs flapping combined_bouts
+combined_bouts <- bind_rows(soaring = soaring_bouts,
+                            `pseudo-absence` = pseudo_absences,
+                            .id = "behaviour") %>%
+  mutate(soaring = if_else(behaviour == "soaring", 1, 0))
+
+# number of soaring bouts and pseudo-absences for each eagle
+combined_bouts %>% count(name, behaviour, soaring)
+
+```
+
+### Check the pseudo-absences
+
+The MCP99 of `map_eagle` (black outline), with its soaring bouts and pseudo-absences.
+
+```{r}
+#| fig-width: 10
+#| fig-height: 5
+
+combined_bouts %>%
+  filter(name == map_eagle) %>%
+  ggplot() +
+  geom_point(aes(x = utme, y = utmn, colour = behaviour),
+             alpha = 0.3, size = 0.5) +
+  geom_spatvector(data = eagle_mcps %>% filter(name == map_eagle),
+                  fill = NA, colour = "black", linewidth = 0.5) +
+  scale_colour_manual(values = c(soaring = state_colours[["ascending"]],
+                                 `pseudo-absence` = "#CC79A7")) +
+  facet_wrap(~ behaviour) +
+  # fewer longitude labels, so they don't overlap
+  scale_x_continuous(breaks = scales::breaks_pretty(n = 3)) +
+  labs(x = NULL, y = NULL, colour = NULL) +
+  theme_bw() +
+  theme(legend.position = "none")
+
+```
+
+The day fraction and day of the year of the soaring bouts and pseudo-absences (for all of the eagles), calculated in the same way as in the model scripts. The pseudo-absences should be spread evenly across the range of day fractions, and across the days of the year in proportion to how many years each day was tracked.
+
+```{r}
+#| fig-width: 10
+#| fig-height: 5
+
+# sunrise and sunset on the local date and at the location of each row
+time_check_sun <- getSunlightTimes(data = data.frame(date = combined_bouts$date,
+                                                     lat = combined_bouts$lat,
+                                                     lon = combined_bouts$lon),
+                                   keep = c("sunrise", "sunset"), tz = "UTC")
+
+combined_bouts %>%
+  mutate(day_fraction = as.numeric(difftime(start, time_check_sun$sunrise, units = "secs")) /
+           as.numeric(difftime(time_check_sun$sunset, time_check_sun$sunrise, units = "secs")),
+         yday = yday(date)) %>%
+  select(name, behaviour, day_fraction, yday) %>%
+  pivot_longer(c(day_fraction, yday), names_to = "variable") %>%
+  ggplot() +
+  geom_histogram(aes(x = value, fill = behaviour), bins = 50,
+                 position = "identity", alpha = 0.5) +
+  scale_fill_manual(values = c(soaring = state_colours[["ascending"]],
+                               `pseudo-absence` = "#CC79A7")) +
+  facet_wrap(~ variable, scales = "free") +
+  labs(x = NULL, y = "Number of bouts", fill = NULL) +
+  theme_bw()
 
 ```
 
@@ -1513,8 +1841,9 @@ for (variable in plotting_variables) {
 
   p <- combined_bouts %>%
     filter(name == map_eagle) %>%
-    # shuffle the rows, so the flapping bouts (which are after the soaring
-    # bouts in the dataframe) aren't all plotted on top of the soaring bouts
+    # shuffle the rows, so the flapping bouts or pseudo-absences (which are
+    # after the soaring bouts in the dataframe) aren't all plotted on top of
+    # the soaring bouts
     slice_sample(prop = 1) %>%
     ggplot() +
     geom_point(aes(x = utme, y = utmn, colour = .data[[variable]]),
@@ -1528,7 +1857,8 @@ for (variable in plotting_variables) {
   # and the environmental variables are continuous
   if (variable == "behaviour") {
     p <- p + scale_colour_manual(values = c(soaring = state_colours[["ascending"]],
-                                            flapping = state_colours[["flapping"]]))
+                                            flapping = state_colours[["flapping"]],
+                                            `pseudo-absence` = "#CC79A7"))
   } else {
     p <- p + scale_colour_viridis_c(na.value = "grey70")
   }
@@ -1549,7 +1879,7 @@ cat("\n\n:::\n")
 
 # the file name has the names of all of the eagles, e.g.
 # combined_bouts_consensus_Tabatha_Stella.csv
-write_csv(combined_bouts, paste0("outputs/combined_bouts_consensus_", paste(eagle_names, collapse = "_"), ".csv"))
+write_csv(combined_bouts, paste0("outputs/combined_bouts_consensus_MCP_", paste(eagle_names, collapse = "_"), ".csv"))
 
 ```
 

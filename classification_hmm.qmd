@@ -962,6 +962,9 @@ table(eagle_data$hmm3, eagle_data$behavior)
 
 write_csv(eagle_data, paste0("outputs/eagle_states_hmm_", which_data, ".csv"))
 
+# to read in the above CSV
+# eagle_data <- read_csv(paste0("outputs/eagle_states_hmm_", which_data, ".csv"))
+
 ```
 
 
@@ -1106,7 +1109,9 @@ ggplot(pca.dat, aes(x=variable, y=Comp.2)) +
 
 ## Relationships of the flight variables
 
-### 3-state HMM
+::: {.panel-tabset}
+
+## 3-state HMM
 
 We have tried to remove perching fixes beforehand (but some still may remain), so we use the 3-state HMM to identify the other three behaviours in @Bergen2022-rj (ascending, flapping, gliding).
 
@@ -1114,7 +1119,7 @@ The order of the HMM states is set by the initial values, so state 1 is the stra
 
 ```{r}
 
-eagle_subset <- eagle_subset %>%
+eagle_subset <- eagle_data %>%
   # reorder the levels
   mutate(behavior = factor(behavior, levels = c("ascending", "flapping", "gliding")))
 
@@ -1122,7 +1127,7 @@ eagle_subset <- eagle_subset %>%
 
 ::: {.panel-tabset}
 
-## Altitude above ground
+### Altitude above ground
 
 We remove outliers for clarity and faster plotting.
 
@@ -1137,7 +1142,7 @@ ggplot(data = eagle_subset) +
 
 ```
 
-## Absolute turn angle
+### Absolute turn angle
 
 ```{r}
 
@@ -1152,7 +1157,7 @@ ggplot(data = eagle_subset) +
 
 ```
 
-## Speed over ground
+### Speed over ground
 
 ```{r}
 
@@ -1165,7 +1170,7 @@ ggplot(data = eagle_subset) +
 
 ```
 
-## Vertical rate
+### Vertical rate
 
 ```{r}
 
@@ -1180,7 +1185,114 @@ ggplot(data = eagle_subset) +
 
 :::
 
-# Plotting flight paths
+## 4-state HMM
+
+
+
+```{r}
+
+# the behaviour of each state of the 3-state HMM, for each eagle (see
+# 'Assessing states' below). The state numbers are arbitrary and can be different
+# for each eagle, so to add an eagle, run the script, check the plots and add
+# its labels here
+if (which_data == "Tabatha") {
+  state_1 <- "gliding"
+  state_2 <- "flapping"
+  state_3 <- "ascending"
+  state_4 <- "circling"
+}
+
+if (which_data == "Stella") {
+  state_1 <- "gliding"
+  state_2 <- "flapping"
+  state_3 <- "ascending"
+  state_4 <- "circling"
+}
+
+# the behaviour of each fix, from the 4-state HMM
+eagle_subset <- eagle_subset %>%
+  mutate(behavior_4state = case_when(hmm4 == 1 ~ state_1,
+                                     hmm4 == 2 ~ state_2,
+                                     hmm4 == 3 ~ state_3,
+                                     hmm4 == 4 ~ state_4))
+
+table(eagle_subset$hmm4, eagle_subset$behavior_4state)
+
+```
+
+
+
+```{r}
+
+eagle_subset <- eagle_subset %>% 
+  # reorder the levels
+  mutate(behavior_4state = factor(behavior_4state, levels = c("circling", "ascending", "flapping", "gliding")))
+
+```
+
+::: {.panel-tabset}
+
+### Altitude above ground
+
+We remove outliers for clarity and faster plotting.
+
+```{r}
+
+ggplot(data = eagle_subset) + 
+  geom_boxplot(aes(x = behavior_4state, fill = behavior_4state, y = F_AOG), outlier.shape = NA) + 
+  scale_fill_manual(values = cbpal[c(1,2,4,5)]) + 
+  ylim(0, 1000) +
+  labs(x = "Behavior", y = "Altitude above ground (m)") +
+  theme_bw()
+
+```
+
+### Absolute turn angle
+
+```{r}
+
+# it looks like Silas didn't actually use Radians. He used absolute turn angle (create this column and plot)
+eagle_subset$abs_angle = abs(eagle_subset$step_ta)
+
+ggplot(data = eagle_subset) + 
+  geom_boxplot(aes(x = behavior_4state, fill = behavior_4state, y = abs_angle), outlier.shape = NA) + 
+  scale_fill_manual(values =cbpal[c(1,2,4,5)]) +
+  labs(x = "Behavior", y = "Absolute turn angle (radians)") +
+  theme_bw()
+
+```
+
+### Speed over ground
+
+```{r}
+
+ggplot(data = eagle_subset) + 
+  geom_boxplot(aes(x = behavior_4state, fill = behavior_4state, y = F_Sn), outlier.shape = NA) + 
+  scale_fill_manual(values = cbpal[c(1,2,4,5)]) + 
+  ylim(0, 25) +
+  labs(x = "Behavior", y = "Speed (m/s)") +
+  theme_bw()
+
+```
+
+### Vertical rate
+
+```{r}
+
+ggplot(data = eagle_subset) + 
+  geom_boxplot(aes(x = behavior_4state, fill = behavior_4state, y = F_Vrate), outlier.shape = NA) + 
+  scale_fill_manual(values = cbpal[c(1,2,4,5)]) + ylim(c(-5,5)) + 
+  geom_hline(aes(yintercept=0), linetype=2) +
+  labs(x = "Behavior", y = "Vertical rate (m/s)") +
+  theme_bw()
+
+```
+
+:::
+
+:::
+
+## Plotting flight paths
 
 Find a relatively long one, but not so long that it's hard to see the colors.
 
@@ -1192,14 +1304,20 @@ flight_lengths <- eagle_subset %>%
   arrange(-len) 
 
 # find the closest to n locations
-flight_n_plot <- flight_lengths$flight_n[which.min(abs(flight_lengths$len - 1500))]
+flight_n_plot <- flight_lengths$flight_n[which.min(abs(flight_lengths$len - 1000))]
 
 segment_to_plot <- eagle_subset %>% 
   filter(flight_n==flight_n_plot)
 
 ```
 
-## 2D plot (x-y)
+::: {.panel-tabset}
+
+## 3-state HMM
+
+::: {.panel-tabset}
+
+### 2D plot (x-y)
 
 ```{r}
 
@@ -1209,13 +1327,9 @@ ggplot(data = segment_to_plot,aes(x = stepend_utme, y = stepend_utmn)) +
   theme_light() +
   theme(panel.grid.major = element_blank(), panel.grid.minor = element_blank())
 
-```
+``` 
 
-## Through time plots (x-time)
-
-::: {.panel-tabset}
-
-## Altitude
+### Altitude
 
 ```{r}
 
@@ -1230,7 +1344,7 @@ ggplot(data = segment_to_plot,aes(x = seconds, y = F_AOG)) +
 
 ```
 
-## Speed
+### Speed
 
 ```{r}
 
@@ -1243,7 +1357,7 @@ ggplot(data = segment_to_plot,aes(x = seconds, y = F_Sn)) +
 
 ```
 
-## Average speed
+### Average speed
 
 ```{r}
 
@@ -1256,7 +1370,7 @@ ggplot(data = segment_to_plot,aes(x = seconds, y = F_speed_mean_window)) +
 
 ```
 
-## Speed SD
+### Speed SD
 
 ```{r}
 
@@ -1269,7 +1383,7 @@ ggplot(data = segment_to_plot,aes(x = seconds, y = F_speed_sd_window)) +
 
 ```
 
-## Vertical rate
+### Vertical rate
 
 ```{r}
 
@@ -1283,7 +1397,7 @@ ggplot(data = segment_to_plot,aes(x = seconds, y = F_Vrate)) +
 
 ```
 
-## Average vertical rate
+### Average vertical rate
 
 ```{r}
 
@@ -1297,7 +1411,7 @@ ggplot(data = segment_to_plot,aes(x = seconds, y = F_Vrate_mean_window)) +
 
 ```
 
-## Vertical rate SD
+### Vertical rate SD
 
 ```{r}
 
@@ -1311,7 +1425,7 @@ ggplot(data = segment_to_plot,aes(x = seconds, y = F_Vrate_sd_window)) +
 
 ```
 
-## Turning angles
+### Turning angles
 
 ```{r}
 
@@ -1325,7 +1439,7 @@ ggplot(data = segment_to_plot,aes(x = seconds, y = F_radians)) +
 
 ```
 
-## Cumulative turning angles
+### Cumulative turning angles
 
 ```{r}
 
@@ -1338,6 +1452,150 @@ ggplot(data = segment_to_plot,aes(x = seconds, y = F_turn_cum_window)) +
   theme(panel.grid.major = element_blank(), panel.grid.minor = element_blank())
 
 ```
+
+:::
+
+## 4-state HMM
+
+::: {.panel-tabset}
+
+### 2D plot (x-y)
+
+```{r}
+
+ggplot(data = segment_to_plot,aes(x = stepend_utme, y = stepend_utmn)) +
+  geom_point(aes(col = as.factor(behavior_4state)),size=.5) + 
+  scale_color_manual(values = cbpal[c(1,2,4,5)]) +
+  theme_light() +
+  theme(panel.grid.major = element_blank(), panel.grid.minor = element_blank())
+
+```
+
+### Altitude
+
+```{r}
+
+# calculate the time in seconds from the first point in the segment
+segment_to_plot$seconds = segment_to_plot$stepend_dtime - segment_to_plot[[1,6]]
+
+ggplot(data = segment_to_plot,aes(x = seconds, y = F_AOG)) +
+  geom_point(aes(col = as.factor(behavior_4state)),size=.5) + 
+  scale_color_manual(values = cbpal[c(1,2,4,5)]) +
+  theme_light() +
+  theme(panel.grid.major = element_blank(), panel.grid.minor = element_blank())
+
+```
+
+### Speed
+
+```{r}
+
+ggplot(data = segment_to_plot,aes(x = seconds, y = F_Sn)) +
+  geom_line(aes(x=seconds,y=F_Sn), color = "grey") +
+  geom_point(aes(col = as.factor(behavior_4state)),size=.5) + 
+  scale_color_manual(values = cbpal[c(1,2,4,5)]) +
+  theme_light() +
+  theme(panel.grid.major = element_blank(), panel.grid.minor = element_blank())
+
+```
+
+### Average speed
+
+```{r}
+
+ggplot(data = segment_to_plot,aes(x = seconds, y = F_speed_mean_window)) +
+  geom_line(aes(x=seconds,y=F_speed_mean_window), color = "grey") +
+  geom_point(aes(col = as.factor(behavior_4state)),size=.5) + 
+  scale_color_manual(values = cbpal[c(1,2,4,5)]) +
+  theme_light() +
+  theme(panel.grid.major = element_blank(), panel.grid.minor = element_blank())
+
+```
+
+### Speed SD
+
+```{r}
+
+ggplot(data = segment_to_plot,aes(x = seconds, y = F_speed_sd_window)) +
+  geom_line(aes(x=seconds,y=F_speed_sd_window), color = "grey") +
+  geom_point(aes(col = as.factor(behavior_4state)),size=.5) + 
+  scale_color_manual(values = cbpal[c(1,2,4,5)]) +
+  theme_light() +
+  theme(panel.grid.major = element_blank(), panel.grid.minor = element_blank())
+
+```
+
+### Vertical rate
+
+```{r}
+
+ggplot(data = segment_to_plot,aes(x = seconds, y = F_Vrate)) +
+  geom_hline(aes(yintercept=0), linetype="dashed") +
+  geom_line(aes(x=seconds,y=F_Vrate), color = "grey") +
+  geom_point(aes(col = as.factor(behavior_4state)),size=.5) + 
+  scale_color_manual(values = cbpal[c(1,2,4,5)]) +
+  theme_light() +
+  theme(panel.grid.major = element_blank(), panel.grid.minor = element_blank())
+
+```
+
+### Average vertical rate
+
+```{r}
+
+ggplot(data = segment_to_plot,aes(x = seconds, y = F_Vrate_mean_window)) +
+  geom_hline(aes(yintercept=0), linetype="dashed") +
+  geom_line(aes(x=seconds,y=F_Vrate_mean_window), color = "grey") +
+  geom_point(aes(col = as.factor(behavior_4state)),size=.5) + 
+  scale_color_manual(values = cbpal[c(1,2,4,5)]) +
+  theme_light() +
+  theme(panel.grid.major = element_blank(), panel.grid.minor = element_blank())
+
+```
+
+### Vertical rate SD
+
+```{r}
+
+ggplot(data = segment_to_plot,aes(x = seconds, y = F_Vrate_sd_window)) +
+  geom_hline(aes(yintercept=0), linetype="dashed") +
+  geom_line(aes(x=seconds,y=F_Vrate_sd_window), color = "grey") +
+  geom_point(aes(col = as.factor(behavior_4state)),size=.5) + 
+  scale_color_manual(values = cbpal[c(1,2,4,5)]) +
+  theme_light() +
+  theme(panel.grid.major = element_blank(), panel.grid.minor = element_blank())
+
+```
+
+### Turning angles
+
+```{r}
+
+ggplot(data = segment_to_plot,aes(x = seconds, y = F_radians)) +
+  geom_hline(aes(yintercept=0), linetype="dashed") +
+  geom_line(aes(x=seconds,y=F_radians), color = "grey") +
+  geom_point(aes(col = as.factor(behavior_4state)),size=.5) + 
+  scale_color_manual(values = cbpal[c(1,2,4,5)]) +
+  theme_light() +
+  theme(panel.grid.major = element_blank(), panel.grid.minor = element_blank())
+
+```
+
+### Cumulative turning angles
+
+```{r}
+
+ggplot(data = segment_to_plot,aes(x = seconds, y = F_turn_cum_window)) +
+  geom_hline(aes(yintercept=0), linetype="dashed") +
+  geom_line(aes(x=seconds,y=F_turn_cum_window), color = "grey") +
+  geom_point(aes(col = as.factor(behavior_4state)),size=.5) + 
+  scale_color_manual(values = cbpal[c(1,2,4,5)]) +
+  theme_light() +
+  theme(panel.grid.major = element_blank(), panel.grid.minor = element_blank())
+
+```
+
+:::
 
 :::
 

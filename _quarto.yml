@@ -44,13 +44,15 @@ website:
         menu:
         # items with only 'text' are section headers, and "---" is a divider line
         - text: "Data"
-        - href: energy_harvesting_data_prep.qmd
+        - href: energy_landscape_data_prep.qmd
           text: "Preparing Behavioural Bouts"
+        - href: energy_landscape_uplift.qmd
+          text: "Thermal and Orographic Uplift"
         - text: "---"
         - text: "Models"
-        - href: energy_harvesting_random_forest.qmd
+        - href: energy_landscape_random_forest.qmd
           text: "Random Forest"
-        - href: energy_harvesting_XGBoost.qmd
+        - href: energy_landscape_XGBoost.qmd
           text: "XGBoost"
         # uncomment and fill in as the prediction scripts are added
         # - text: "---"

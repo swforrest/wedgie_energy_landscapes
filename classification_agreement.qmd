@@ -56,7 +56,7 @@ include_methods <- c(kmeans_inst = TRUE,
                      kmeans_agg = TRUE,
                      kmeans_comb = TRUE,
                      hmm = TRUE,
-                     embc = TRUE)
+                     embc = FALSE)
 
 # the names of the state columns of the included methods
 state_cols <- names(include_methods)[include_methods]
@@ -137,7 +137,7 @@ The cluster (k-means) and state (HMM) numbers are arbitrary, so state 1 in one m
 method_labels <- c(kmeans_inst = "K-means instantaneous",
                    kmeans_agg = "K-means aggregated",
                    kmeans_comb = "K-means combined",
-                   hmm = "HMM instantaneous",
+                   hmm = "HMM",
                    embc = "EMbC aggregated")
 
 # only keep the labels of the included methods
@@ -467,7 +467,7 @@ Choose a flight segment to explore, and look at the states from each method thro
 
 ```{r}
 
-flight_length <- 1500 # in number of locations
+flight_length <- 1250 # in number of locations
 
 # choose a flight segment - here the one closest to n locations
 # (replace flight_n_explore with any other flight_n to explore a different flight)

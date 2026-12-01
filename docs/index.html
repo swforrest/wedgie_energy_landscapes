@@ -319,17 +319,21 @@ div.csl-indent {
     <ul class="dropdown-menu" aria-labelledby="nav-menu-energy-landscape">    
         <li class="dropdown-header">Data</li>
         <li>
-    <a class="dropdown-item" href="./energy_harvesting_data_prep.html">
+    <a class="dropdown-item" href="./energy_landscape_data_prep.html">
  <span class="dropdown-text">Preparing Behavioural Bouts</span></a>
+  </li>  
+        <li>
+    <a class="dropdown-item" href="./energy_landscape_uplift.qmd">
+ <span class="dropdown-text">Thermal and Orographic Uplift</span></a>
   </li>  
         <li><hr class="dropdown-divider"></li>
         <li class="dropdown-header">Models</li>
         <li>
-    <a class="dropdown-item" href="./energy_harvesting_random_forest.html">
+    <a class="dropdown-item" href="./energy_landscape_random_forest.qmd">
  <span class="dropdown-text">Random Forest</span></a>
   </li>  
         <li>
-    <a class="dropdown-item" href="./energy_harvesting_XGBoost.html">
+    <a class="dropdown-item" href="./energy_landscape_XGBoost.html">
  <span class="dropdown-text">XGBoost</span></a>
   </li>  
     </ul>
@@ -398,14 +402,14 @@ div.csl-indent {
 <section id="data" class="level3">
 <h3 class="anchored" data-anchor-id="data">Data</h3>
 <ul>
-<li><a href="./energy_harvesting_data_prep.html">Soaring Bouts and Energy Harvesting Data</a>: selecting the fixes that most of the classification methods agree are soaring (ascending) or flapping (the methods included in the consensus can be switched on and off at the top of the notebook), splitting them into bouts, and summarising when and where the eagles soar and how much altitude they gain. This creates the data that will be used to associate soaring with landscape variables (such as elevation, topographic position and ridges), but doesn’t do the modelling itself.</li>
+<li><a href="energy_harvesting_data_prep.qmd">Soaring Bouts and Energy Harvesting Data</a>: selecting the fixes that most of the classification methods agree are soaring (ascending) or flapping (the methods included in the consensus can be switched on and off at the top of the notebook), splitting them into bouts, and summarising when and where the eagles soar and how much altitude they gain. This creates the data that will be used to associate soaring with landscape variables (such as elevation, topographic position and ridges), but doesn’t do the modelling itself.</li>
 </ul>
 </section>
 <section id="models" class="level3">
 <h3 class="anchored" data-anchor-id="models">Models</h3>
 <ul>
-<li><a href="./energy_harvesting_random_forest.html">Random Forest</a>: associating the soaring bouts (with the flapping bouts as the negative samples, following <span class="citation" data-cites="Scacco2019-si">Scacco et al. (<a href="#ref-Scacco2019-si" role="doc-biblioref">2019</a>)</span>) with time variables and static landscape features such as topography, using a random forest. The environmental variables are the values at the start location of each bout, from the data prepared in the notebook above.</li>
-<li><a href="./energy_harvesting_XGBoost.html">XGBoost</a>: the same analysis using gradient boosted trees (XGBoost) instead of a random forest, with the same data and cross-validation folds so the two methods can be compared directly. Also uses SHAP values to look at how each variable affects each bout, and whether the effects of the landscape change with the time of day or year.</li>
+<li><a href="energy_harvesting_random_forest.qmd">Random Forest</a>: associating the soaring bouts (with the flapping bouts as the negative samples, following <span class="citation" data-cites="Scacco2019-si">Scacco et al. (<a href="#ref-Scacco2019-si" role="doc-biblioref">2019</a>)</span>) with time variables and static landscape features such as topography, using a random forest. The environmental variables are the values at the start location of each bout, from the data prepared in the notebook above.</li>
+<li><a href="energy_harvesting_XGBoost.qmd">XGBoost</a>: the same analysis using gradient boosted trees (XGBoost) instead of a random forest, with the same data and cross-validation folds so the two methods can be compared directly. Also uses SHAP values to look at how each variable affects each bout, and whether the effects of the landscape change with the time of day or year.</li>
 </ul>
 <!-- Uncomment and fill in as the prediction scripts are added (and add them to the navbar in _quarto.yml)
 

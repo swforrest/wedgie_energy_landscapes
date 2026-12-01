@@ -584,11 +584,13 @@ soaring_bouts <- soaring_locations %>%
     utmn_start = first(stepend_utmn, order_by = stepstart_dtime),
     lat_start  = first(lat,          order_by = stepstart_dtime),
     lon_start  = first(lon,          order_by = stepstart_dtime),
+    F_AOG_start = first(F_AOG,       order_by = stepstart_dtime),
     # the centre of the bout (in UTM for ggplot and lat/lon for leaflet)
     utme = mean(stepend_utme),
     utmn = mean(stepend_utmn),
     lat = mean(lat),
     lon = mean(lon),
+    F_AOG = mean(F_AOG),
     .groups = "drop"
   )
 
